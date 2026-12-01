@@ -1,4 +1,4 @@
-import { ModelStatic, Op, WhereAttributeHash } from "sequelize";
+import { ModelStatic, Op, UniqueConstraintError, WhereAttributeHash } from "sequelize";
 import { ListQuery, activeWhere } from "../utils/ActiveFilter";
 import UserModel from "../database/models/UserModel";
 import UserInterface from "../database/interfaces/UserInterface";
@@ -27,6 +27,10 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 /** Campos que o usuário pode alterar no próprio cadastro (autoatendimento). */
 const SELF_EDITABLE_FIELDS = ['userName', 'email', 'password', 'confirmPassword', 'updatedAt', 'updatedBy'];
+
+/** E-mail e nome de usuário são únicos sem diferenciar maiúsculas, inativos incluídos (T28). */
+const DUPLICATE_USER = "E-mail ou nome de usuário já cadastrado.";
+// shortcut: qualquer UNIQUE da transação cai nesta mensagem; conferir o nome do índice se surgir outro.
 
 /** Nome do nível de acesso do usuário de sistema (bootstrap). */
 const SYSTEM_CLEARANCE = "SYSTEM_ADMIN";
@@ -91,6 +95,7 @@ class UserService {
 
     } catch (error: unknown) {
       await transaction.rollback(); // Se algo falhou, desfaz TUDO
+      if (error instanceof UniqueConstraintError) return Response.conflict(DUPLICATE_USER);
       logError("createUser", error);
       return Response.internalError("Erro inesperado ao criar usuário.");
     }
@@ -146,6 +151,7 @@ class UserService {
 
     } catch (error: unknown) {
       await transaction.rollback();
+      if (error instanceof UniqueConstraintError) return Response.conflict(DUPLICATE_USER);
       logError("updateUser", error);
       return Response.internalError("Erro inesperado ao atualizar usuário.");
 
