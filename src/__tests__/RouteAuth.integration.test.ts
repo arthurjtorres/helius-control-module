@@ -11,6 +11,7 @@ jest.mock('../database/connection', () => {
 
 const SECRET = 'zz_test_secret_com_mais_de_32_caracteres';
 process.env.JWT_SECRET = SECRET;
+process.env.TRUST_PROXY = '1';
 const ID = '00000000-0000-4000-8000-000000000000';
 // Usuário do token diferente do :id das rotas (PUT /users/:id libera o próprio usuário)
 const USER_ID = '11111111-1111-4111-8111-111111111111';
@@ -61,4 +62,9 @@ describe('autenticação e permissão em todas as rotas', () => {
   it.each(routes)('%s %s sem permissão: 403', async (method, path) => {
     expect((await call(method, path, noPermissionToken)).status).toBe(403);
   });
+});
+
+// Garante a ligação do TRUST_PROXY no app (o util e os limitadores têm testes próprios)
+it('app aplica TRUST_PROXY ao trust proxy do Express', () => {
+  expect(app.get('trust proxy')).toBe(1);
 });
