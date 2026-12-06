@@ -8,6 +8,7 @@ import EmployeeUserModel from '../database/models/EmployeeUserModel';
 import ExternalUserModel from '../database/models/ExternalUserModel';
 
 import { enrichUserData } from './integrations/UserAggregator';
+import { fetchEmployee } from './integrations/EmployeeService';
 import AppRoleModel from '../database/models/AppRoleModel';
 import ModuleModel from '../database/models/ModuleModel';
 import AppRolePermitModel from '../database/models/AppRolePermitModel';
@@ -185,35 +186,42 @@ class AuthService {
         return Response.unauthorized("Usuário ou senha inválidos.");
       }
 
-      const enrichedUser = await enrichUserData(user.toJSON());
-
-      // Colaborador sem funcionário ativo não entra; registry fora também recusa (T20, fail-closed)
-      if (user.userType === UserTypeEnum.COLABORADOR && !enrichedUser.employee) {
-        return Response.unauthorized("Usuário ou senha inválidos.");
-      }
-
-      // Empresas visíveis (T18): SISTEMA não é filtrado e EXTERNO não tem empresa; registry fora recusa (fail-closed)
-      let companyIds: string[] = [];
-      if (user.userType === UserTypeEnum.COLABORADOR) {
+      // Colaborador: funcionário inativo (404) não entra; registry fora não barra o login (T24, opção B):
+      // entra sem empresas (lista vazia, falha segura) e com `user_name` no lugar do nome completo.
+      const isEmployee = user.userType === UserTypeEnum.COLABORADOR;
+      let employee: { Person?: { fullName?: string }; Company?: EmployeeCompany } | null = null;
+      let registryDown = false;
+      if (isEmployee) {
+        const employeeId = user.EmployeeUser?.fkEmployeeId;
         try {
-          companyIds = await companyIdsFor(user.userId, user.ClearanceLevel?.clearanceName, enrichedUser.employee?.Company);
+          employee = employeeId ? await fetchEmployee(employeeId) : null;
         } catch (error: unknown) {
           if (!(error instanceof RegistryUnavailableError)) throw error;
-          logError("login: empresas do grupo", error);
+          registryDown = true;
+        }
+        if (!employee && !registryDown) {
           return Response.unauthorized("Usuário ou senha inválidos.");
         }
       }
 
-      // Lógica para extrair o Nome Completo baseado no retorno da integração
-      let fullName = user.userName; // Fallback
-
-      // Verifica se é Colaborador e acessa 'PersonModel' 
-      if (enrichedUser.employee && enrichedUser.employee.Person) {
-        fullName = enrichedUser.employee.Person?.fullName;
+      // Empresas visíveis (T18): SISTEMA não é filtrado e EXTERNO não tem empresa
+      let companyIds: string[] = [];
+      if (isEmployee && employee) {
+        try {
+          companyIds = await companyIdsFor(user.userId, user.ClearanceLevel?.clearanceName, employee.Company);
+        } catch (error: unknown) {
+          if (!(error instanceof RegistryUnavailableError)) throw error;
+          logError("login: empresas do grupo", error);
+        }
       }
-      // Verifica se é Externo
-      else if (enrichedUser.person && enrichedUser.person.fullName) {
-        fullName = enrichedUser.person.fullName;
+
+      // Nome completo; sem ele (registry fora, SISTEMA) fica o `user_name`
+      let fullName = user.userName;
+      if (employee?.Person?.fullName) {
+        fullName = employee.Person.fullName;
+      } else if (!isEmployee) {
+        const enriched = await enrichUserData(user.toJSON());
+        fullName = enriched.employee?.Person?.fullName ?? enriched.person?.fullName ?? fullName;
       }
 
       //Busca de permissões
