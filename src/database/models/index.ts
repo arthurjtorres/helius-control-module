@@ -13,6 +13,7 @@ import UserAppRoleModel from "./UserAppRoleModel";
 import UserCompanyModel from "./UserCompanyModel";
 import UserModel from "./UserModel";
 import UserModuleModel from "./UserModuleModel";
+import UserSessionModel from "./UserSessionModel";
 
 setupAssociations();
 
@@ -31,4 +32,5 @@ UserAppRoleModel,
 UserCompanyModel,
 UserModel,
 UserModuleModel,
+UserSessionModel,
 }
