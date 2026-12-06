@@ -1,7 +1,7 @@
 import axiosRegistry from "./axiosInstance";
 import { registryRoutes } from "./endpoints";
 
-/** `registry` fora ou com erro: quem chama recusa (fail-closed). */
+/** `registry` fora ou com erro: quem chama decide. Empresas do grupo e login degradam (sem empresas); o resto recusa. */
 export class RegistryUnavailableError extends Error {}
 
 /** Empresa do funcionário, como vem no `GET /employee/:id` do `registry`. */
