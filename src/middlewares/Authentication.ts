@@ -56,6 +56,10 @@ export interface JwtPayload {
   allowedMenus: MenuPermission[];
   /** Empresas visíveis (T18, ADR-021); ausente no token de serviço e nos anteriores à T18. `SISTEMA` não é filtrado. */
   companyIds?: string[];
+  /** Sessão de login (T24, `user_session`); ausente no token de serviço e nos anteriores à T24. */
+  sid?: string;
+  /** Início da sessão, em segundos desde a época (o teto de 10 h conta daqui). */
+  authTime?: number;
 }
 
 const sign = (payload: JwtPayload) => {

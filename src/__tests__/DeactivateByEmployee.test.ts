@@ -13,9 +13,11 @@ jest.mock('../database/models/ExternalUserModel', () => mockModel());
 jest.mock('../database/models/AppRoleModel', () => mockModel());
 jest.mock('../database/models/ModuleModel', () => mockModel());
 jest.mock('../database/models/ClearanceLevelModel', () => mockModel());
+jest.mock('../services/SessionService', () => ({ revokeUserSessions: jest.fn() }));
 jest.mock('../services/GrantGuard', () => ({ __esModule: true, default: {} }));
 jest.mock('../services/integrations/UserAggregator', () => ({ enrichUserData: jest.fn() }));
 
+import { revokeUserSessions } from '../services/SessionService';
 import UserService from '../services/UserService';
 import UserModel from '../database/models/UserModel';
 import EmployeeUserModel from '../database/models/EmployeeUserModel';
@@ -59,6 +61,7 @@ describe('UserService.deactivateByEmployee', () => {
     expect(m(UserAppRoleModel).destroy.mock.calls[0][0].transaction).toBe(mockTx);
     expect(m(UserCompanyModel).destroy.mock.calls[0][0]).toEqual({ where: { fkUserId: { [Op.in]: [USER] } }, transaction: mockTx });
     expect(mockTx.commit).toHaveBeenCalled();
+    expect(revokeUserSessions).toHaveBeenCalledWith([USER]);
   });
 
   it('sem usuário vinculado: 200 sem abrir transação', async () => {
@@ -76,6 +79,7 @@ describe('UserService.deactivateByEmployee', () => {
     expect(result.status).toBe(500);
     expect(mockTx.rollback).toHaveBeenCalled();
     expect(mockTx.commit).not.toHaveBeenCalled();
+    expect(revokeUserSessions).not.toHaveBeenCalled();
   });
 });
 
@@ -89,5 +93,28 @@ describe('requireServiceToken', () => {
   it('token de serviço passa', () => expect(run({ tokenType: 'service' }).next).toBe(true));
   it('token de usuário, mesmo SYSTEM_ADMIN, → 403', () => {
     expect(run({ clearance: 'SYSTEM_ADMIN', userType: 'SISTEMA' })).toEqual({ status: 403, next: false });
+  });
+});
+
+describe('UserService.deleteUser — revogação de sessões (T24)', () => {
+  const service = new UserService();
+  const actor = { userId: ACTOR, clearance: 'SUPER_ADMIN' } as JwtPayload;
+  const target = { userId: USER, userType: 'COLABORADOR', ClearanceLevel: { clearanceName: 'USUARIO' } };
+  beforeEach(() => jest.clearAllMocks());
+
+  it('revoga as sessões do usuário depois de desativá-lo', async () => {
+    m(UserModel).findOne = jest.fn().mockResolvedValue(target);
+    m(UserModel).update.mockResolvedValue([1]);
+    expect((await service.deleteUser(USER, actor)).status).toBe(200);
+    expect(revokeUserSessions).toHaveBeenCalledWith([USER]);
+  });
+
+  it('não revoga se nada foi desativado nem se a operação é proibida', async () => {
+    m(UserModel).findOne = jest.fn().mockResolvedValue(target);
+    m(UserModel).update.mockResolvedValue([0]);
+    expect((await service.deleteUser(USER, actor)).status).toBe(404);
+    m(UserModel).findOne.mockResolvedValue({ ...target, userId: ACTOR });
+    expect((await service.deleteUser(ACTOR, actor)).status).toBe(403);
+    expect(revokeUserSessions).not.toHaveBeenCalled();
   });
 });

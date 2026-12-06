@@ -20,6 +20,9 @@ jest.mock('../services/integrations/CompanyService', () => ({ ...jest.requireAct
 jest.mock('bcrypt', () => ({ compare: jest.fn(async (p: string) => p === 'ok') }));
 jest.mock('../middlewares/Authentication', () => ({ sign: mockSign }));
 jest.mock('../services/integrations/UserAggregator', () => ({ enrichUserData: jest.fn() }));
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- parâmetro tipa o mock.calls
+const mockCreateSession = jest.fn(async (_userId: string) => ({ sessionId: 'sid-1', createdAt: new Date(1_796_000_000_000) }));
+jest.mock('../services/SessionService', () => ({ createSession: mockCreateSession }));
 jest.mock('../services/integrations/EmployeeService', () => ({ fetchEmployee: jest.fn() }));
 
 import AuthService from '../services/AuthService';
@@ -68,6 +71,23 @@ describe('AuthService.login', () => {
     mockFindOne.mockResolvedValue(user({}));
     fetchEmp.mockRejectedValue(new Error('bug'));
     expect((await service.login('u', 'ok')).status).toBe(500);
+  });
+
+  it('abre a sessão e leva sid e authTime no token (T24)', async () => {
+    mockFindOne.mockResolvedValue(user({ userType: 'SISTEMA' }));
+    enrich.mockImplementation(async (u: object) => ({ ...u }));
+    const res = await service.login('u', 'ok');
+    expect(mockCreateSession).toHaveBeenCalledWith('u');
+    expect(mockSign.mock.calls[0][0]).toMatchObject({ sid: 'sid-1', authTime: 1_796_000_000 });
+    expect(res).toMatchObject({ status: 200, data: { token: 'token', authTime: 1_796_000_000 } });
+  });
+
+  it('falha ao abrir a sessão: 500, sem token', async () => {
+    mockFindOne.mockResolvedValue(user({ userType: 'SISTEMA' }));
+    enrich.mockImplementation(async (u: object) => ({ ...u }));
+    mockCreateSession.mockRejectedValueOnce(new Error('relation does not exist'));
+    expect(await service.login('u', 'ok')).toMatchObject({ status: 500 });
+    expect(mockSign).not.toHaveBeenCalled();
   });
 
   it('colaborador com funcionário ativo entra com o nome completo', async () => {

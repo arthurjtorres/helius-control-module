@@ -10,6 +10,7 @@ import { UserTypeEnum } from "../database/models/enums/UserTypeEnum";
 import EmployeeUserModel from "../database/models/EmployeeUserModel";
 import ExternalUserModel from "../database/models/ExternalUserModel";
 import { enrichUserData } from "../services/integrations/UserAggregator";
+import { revokeUserSessions } from "./SessionService";
 import bcrypt from "bcrypt";
 import db from "../database/models/index"
 import UserAppRoleModel from "../database/models/UserAppRoleModel";
@@ -194,6 +195,7 @@ class UserService {
       );
       if (!updated) return Response.notFound("Usuário não encontrado para exclusão!");
 
+      await revokeUserSessions([userId]);
       return Response.ok("Usuário desativado com sucesso");
     } catch (error: unknown) {
       logError("deleteUser", error);
@@ -268,6 +270,7 @@ class UserService {
       await UserAppRoleModel.destroy({ where, transaction });
       await UserCompanyModel.destroy({ where, transaction });
       await transaction.commit();
+      await revokeUserSessions(userIds);
       return Response.ok("Usuários dos funcionários desligados desativados.", { deactivated: userIds });
     } catch (error: unknown) {
       await transaction?.rollback();

@@ -3,6 +3,8 @@ import Response from '../utils/Response';
 import { ModelStatic, Op } from 'sequelize';
 import UserModel from '../database/models/UserModel';
 import bcrypt from 'bcrypt';
+import { decode } from 'jsonwebtoken';
+import { createSession } from './SessionService';
 import UserAppRoleModel from '../database/models/UserAppRoleModel';
 import EmployeeUserModel from '../database/models/EmployeeUserModel';
 import ExternalUserModel from '../database/models/ExternalUserModel';
@@ -227,6 +229,9 @@ class AuthService {
       //Busca de permissões
       const accessData = mapUserAccess(user.UserAppRole, user.UserModule);
 
+      const session = await createSession(user.userId);
+      const authTime = Math.floor(session.createdAt.getTime() / 1000);
+
       const payload = {
         userId: user.userId,
         userName: fullName,
@@ -240,11 +245,13 @@ class AuthService {
         roles: accessData.roles,
         allowedMenus: accessData.permissions,
         companyIds,
+        sid: session.sessionId,
+        authTime,
       };
 
-
       const token = sign(payload);
-      return Response.ok("Autenticado com sucesso!", { token });
+      const exp = (decode(token) as { exp?: number } | null)?.exp;
+      return Response.ok("Autenticado com sucesso!", { token, exp, authTime });
 
     } catch (error: unknown) {
       // Detalhe só no log do servidor (sem senha nem token); o cliente recebe mensagem genérica
