@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import Response from "../utils/Response";
 import { JwtPayload } from "./Authentication";
+import { readRequestToken } from "../utils/sessionToken";
 
 /** Janela de contagem. */
 export const API_WINDOW_MS = 60 * 1000;
@@ -11,8 +12,8 @@ export const API_MAX_REQUESTS = 100;
 
 /** Payload do token só se a assinatura for válida (chave forjada não escapa do limite). */
 const verifiedUser = (req: Request): JwtPayload | undefined => {
-  const [scheme, token] = (req.header("Authorization") ?? "").split(" ");
-  if (scheme !== "Bearer" || !token) return undefined;
+  const { token } = readRequestToken(req);
+  if (!token) return undefined;
   try {
     return jwt.verify(token, process.env.JWT_SECRET ?? "") as JwtPayload;
   } catch {
