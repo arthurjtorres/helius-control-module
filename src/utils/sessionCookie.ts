@@ -1,5 +1,6 @@
-import { CookieOptions } from "express";
+import { CookieOptions, Response } from "express";
 import { maxSessionMs } from "../services/SessionService";
+import { logError } from "./logError";
 
 export const SESSION_COOKIE = "helius_session";
 
@@ -15,3 +16,20 @@ export const sessionCookieOptions = (): CookieOptions => ({
   path: "/api",
   maxAge: maxSessionMs(),
 });
+
+/** Para `res.clearCookie`: o Express 4 deixa `maxAge` sobrescrever o `expires` e o cookie não seria limpo. */
+export const sessionCookieClearOptions = (): CookieOptions => {
+  const options = sessionCookieOptions();
+  delete options.maxAge;
+  return options;
+};
+
+/** Margem sob o limite de ~4096 B do navegador, que descarta em silêncio o cookie grande demais. */
+export const COOKIE_WARN_BYTES = 3800;
+
+/** Grava o cookie de sessão; avisa no log (só o tamanho) se estiver perto do limite do navegador. */
+export const setSessionCookie = (res: Response, token: string) => {
+  const size = Buffer.byteLength(`${SESSION_COOKIE}=${token}`);
+  if (size > COOKIE_WARN_BYTES) logError("setSessionCookie", new Error(`cookie de sessão com ${size} B (limite do navegador ~4096 B)`));
+  res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
+};

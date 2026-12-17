@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import AuthService from "../services/AuthService";
 import Resp, { StandardResponse } from "../utils/Response";
 import { parseLoginHeader } from "../utils/parseLoginHeader";
-import { SESSION_COOKIE, sessionCookieOptions } from "../utils/sessionCookie";
+import { setSessionCookie } from "../utils/sessionCookie";
 
 class AuthController {
   private service = new AuthService();
@@ -27,7 +27,7 @@ class AuthController {
         responseBody.data = result.data;
         // Cookie de sessão (T24): o corpo ainda devolve o token até a etapa 7
         const token = (result.data as { token?: string } | undefined)?.token;
-        if (token) res.cookie(SESSION_COOKIE, token, sessionCookieOptions());
+        if (token) setSessionCookie(res, token);
       }
 
       return res.status(result.status).json(responseBody);

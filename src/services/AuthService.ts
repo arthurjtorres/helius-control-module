@@ -46,7 +46,7 @@ interface UserModuleWithRelations extends UserModuleModel {
   Module?: ModuleModel | null;
 }
 
-interface UserWithAssociations extends UserModel {
+export interface UserWithAssociations extends UserModel {
   EmployeeUser?: EmployeeUserModel | null;
   ExternalUser?: ExternalUserModel | null;
   ClearanceLevel?: ClearanceLevelModel | null;
@@ -135,6 +135,56 @@ export const companyIdsFor = async (userId: string, clearance: string | undefine
   return [company.companyId, ...granted.map(g => g.fkCompanyId).filter(id => id !== company.companyId && group.includes(id))];
 };
 
+/** Vínculos carregados com o usuário para montar o payload (login e, depois, refresh). */
+export const USER_ACCESS_INCLUDE = [
+  { model: EmployeeUserModel, as: 'EmployeeUser' },
+  { model: ExternalUserModel, as: 'ExternalUser' },
+  { model: ClearanceLevelModel, as: 'ClearanceLevel' },
+  { model: UserModuleModel, as: 'UserModule', include: [{ model: ModuleModel, as: 'Module' }] },
+  {
+    model: UserAppRoleModel,
+    as: 'UserAppRole',
+    include: [
+      { model: ModuleModel, as: 'Module' },
+      {
+        model: AppRoleModel,
+        as: 'AppRole',
+        include: [{
+          model: AppRolePermitModel,
+          as: 'AppRolePermit',
+          include: [
+            { model: MenuModel, as: 'Menu' },
+            { model: PermitModel, as: 'Permit' }
+          ]
+        }]
+      }
+    ]
+  },
+];
+
+/** Payload do JWT de sessão: identidade, acesso (módulos, roles, menus) e a sessão (`sid`, `authTime`). */
+export const buildSessionPayload = (
+  user: UserWithAssociations, fullName: string, companyIds: string[], sid: string, authTime: number
+) => {
+  const accessData = mapUserAccess(user.UserAppRole, user.UserModule);
+  return {
+    userId: user.userId,
+    userName: fullName,
+    usertag: user.userName,
+    email: user.email,
+    userType: user.userType,
+    clearance: user.ClearanceLevel?.clearanceName ?? '',
+    clearanceId: user.fkClearanceId,
+
+    modules: accessData.modules,
+    roles: accessData.roles,
+    allowedMenus: accessData.permissions,
+    companyIds,
+    sid,
+    authTime,
+  };
+};
+
 class AuthService {
   private modelUser: ModelStatic<UserModel> = UserModel;
   private modelUserRole: ModelStatic<UserAppRoleModel> = UserAppRoleModel;
@@ -145,32 +195,7 @@ class AuthService {
       const user = await this.modelUser.scope('withPassword').findOne({
         where: {
           [Op.or]: [{ userName: login }, { email: login }]
-        }, include: [
-          { model: EmployeeUserModel, as: 'EmployeeUser' },
-          { model: ExternalUserModel, as: 'ExternalUser' },
-          { model: ClearanceLevelModel, as: 'ClearanceLevel' },
-          { model: UserModuleModel, as: 'UserModule', include: [{ model: ModuleModel, as: 'Module' }] },
-          {
-            model: UserAppRoleModel,
-            as: 'UserAppRole',
-            include: [
-              { model: ModuleModel, as: 'Module' },
-              {
-                model: AppRoleModel,
-                as: 'AppRole',
-                include: [{
-                  model: AppRolePermitModel,
-                  as: 'AppRolePermit',
-                  include: [
-                    { model: MenuModel, as: 'Menu' },
-                    { model: PermitModel, as: 'Permit' }
-                  ]
-                }]
-              }
-            ]
-          },
-
-        ],
+        }, include: USER_ACCESS_INCLUDE,
       }) as UserWithAssociations | null;
 
       if (!user) {
@@ -226,28 +251,9 @@ class AuthService {
         fullName = enriched.employee?.Person?.fullName ?? enriched.person?.fullName ?? fullName;
       }
 
-      //Busca de permissões
-      const accessData = mapUserAccess(user.UserAppRole, user.UserModule);
-
       const session = await createSession(user.userId);
       const authTime = Math.floor(session.createdAt.getTime() / 1000);
-
-      const payload = {
-        userId: user.userId,
-        userName: fullName,
-        usertag: user.userName,
-        email: user.email,
-        userType: user.userType,
-        clearance: user.ClearanceLevel?.clearanceName ?? '',
-        clearanceId: user.fkClearanceId,
-
-        modules: accessData.modules,
-        roles: accessData.roles,
-        allowedMenus: accessData.permissions,
-        companyIds,
-        sid: session.sessionId,
-        authTime,
-      };
+      const payload = buildSessionPayload(user, fullName, companyIds, session.sessionId, authTime);
 
       const token = sign(payload);
       const exp = (decode(token) as { exp?: number } | null)?.exp;
