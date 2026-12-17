@@ -139,6 +139,12 @@ describe('AuthService.login — companyIds (T18)', () => {
     expect(payload().companyIds).toEqual([]);
   });
 
+  it('registry recusando (4xx) ao listar o grupo: não vira "fora"; o login falha com 500 genérico', async () => {
+    mockFindOne.mockResolvedValue(user({ ClearanceLevel: { clearanceName: 'USUARIO' } }));
+    mockGroup.mockRejectedValue({ response: { status: 403 } });
+    expect((await service.login('u', 'ok')).status).toBe(500);
+  });
+
   it('SISTEMA e EXTERNO: companyIds vazio, sem consultar o registry', async () => {
     enrich.mockImplementation(async (u: object) => ({ ...u, employee: null }));
     mockFindOne.mockResolvedValue(user({ userType: 'SISTEMA' }));

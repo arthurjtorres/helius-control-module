@@ -93,4 +93,16 @@ describe('getGroupCompanyIds', () => {
     mockAxiosGet.mockRejectedValueOnce(new Error('timeout'));
     await expect(getGroupCompanyIds({ companyId: OWN, fkCompanyGroupId: GROUP })).rejects.toBeInstanceOf(RegistryUnavailableError);
   });
+
+  it('5xx: RegistryUnavailableError; 401/403 (registry recusando): relança o erro original, sem virar "indisponível"', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockAxiosGet.mockRejectedValueOnce({ response: { status: 503 } });
+    await expect(getGroupCompanyIds({ companyId: OWN, fkCompanyGroupId: GROUP })).rejects.toBeInstanceOf(RegistryUnavailableError);
+    for (const status of [401, 403]) {
+      const refused = { response: { status } };
+      mockAxiosGet.mockRejectedValueOnce(refused);
+      await expect(getGroupCompanyIds({ companyId: OWN, fkCompanyGroupId: GROUP })).rejects.toBe(refused);
+    }
+    jest.restoreAllMocks();
+  });
 });

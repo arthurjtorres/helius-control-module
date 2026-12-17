@@ -125,7 +125,7 @@ export const mapUserAccess = (
  * Empresas visíveis do colaborador (T18, ADR-021): `SUPER_ADMIN`/`SYSTEM_ADMIN` veem o grupo inteiro;
  * os demais, a própria empresa mais as concedidas em `user_company` que ainda estejam no grupo.
  * @param company Empresa do funcionário (`GET /employee/:id`); sem empresa ativa → `[]`.
- * @throws RegistryUnavailableError se o `registry` não listar o grupo.
+ * @throws RegistryUnavailableError se o `registry` estiver fora ao listar o grupo; outro 4xx (recusa) é relançado.
  */
 export const companyIdsFor = async (userId: string, clearance: string | undefined, company?: EmployeeCompany | null): Promise<string[]> => {
   if (!company?.companyId) return [];
