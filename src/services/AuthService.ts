@@ -185,6 +185,48 @@ export const buildSessionPayload = (
   };
 };
 
+/**
+ * Nome completo e empresas visíveis do usuário, vindos do `registry` (login e refresh).
+ * - `rejected`: colaborador sem funcionário ativo (404 ou sem vínculo): não entra.
+ * - `fullName`/`companyIds` `null`: o `registry` não respondeu; quem chama decide o que manter.
+ * - `companyId`: empresa atual do funcionário, quando o `registry` a devolveu (mesmo com o grupo fora).
+ * SISTEMA não é filtrado por empresa e EXTERNO não tem empresa (T18).
+ */
+export const resolveIdentity = async (user: UserWithAssociations): Promise<
+  { rejected: true } | { rejected: false; fullName: string | null; companyIds: string[] | null; companyId?: string }
+> => {
+  const isEmployee = user.userType === UserTypeEnum.COLABORADOR;
+  let employee: { Person?: { fullName?: string }; Company?: EmployeeCompany } | null = null;
+  if (isEmployee) {
+    const employeeId = user.EmployeeUser?.fkEmployeeId;
+    try {
+      employee = employeeId ? await fetchEmployee(employeeId) : null;
+    } catch (error: unknown) {
+      if (!(error instanceof RegistryUnavailableError)) throw error;
+      return { rejected: false, fullName: null, companyIds: null };
+    }
+    if (!employee) return { rejected: true };
+  }
+
+  let companyIds: string[] | null = [];
+  if (isEmployee && employee) {
+    try {
+      companyIds = await companyIdsFor(user.userId, user.ClearanceLevel?.clearanceName, employee.Company);
+    } catch (error: unknown) {
+      if (!(error instanceof RegistryUnavailableError)) throw error;
+      logError("resolveIdentity: empresas do grupo", error);
+      companyIds = null;
+    }
+  }
+
+  let fullName: string | null = employee?.Person?.fullName || null;
+  if (!fullName && !isEmployee) {
+    const enriched = await enrichUserData(user.toJSON());
+    fullName = enriched.employee?.Person?.fullName ?? enriched.person?.fullName ?? null;
+  }
+  return { rejected: false, fullName, companyIds, companyId: employee?.Company?.companyId };
+};
+
 class AuthService {
   private modelUser: ModelStatic<UserModel> = UserModel;
   private modelUserRole: ModelStatic<UserAppRoleModel> = UserAppRoleModel;
@@ -215,41 +257,12 @@ class AuthService {
 
       // Colaborador: funcionário inativo (404) não entra; registry fora não barra o login (T24, opção B):
       // entra sem empresas (lista vazia, falha segura) e com `user_name` no lugar do nome completo.
-      const isEmployee = user.userType === UserTypeEnum.COLABORADOR;
-      let employee: { Person?: { fullName?: string }; Company?: EmployeeCompany } | null = null;
-      let registryDown = false;
-      if (isEmployee) {
-        const employeeId = user.EmployeeUser?.fkEmployeeId;
-        try {
-          employee = employeeId ? await fetchEmployee(employeeId) : null;
-        } catch (error: unknown) {
-          if (!(error instanceof RegistryUnavailableError)) throw error;
-          registryDown = true;
-        }
-        if (!employee && !registryDown) {
-          return Response.unauthorized("Usuário ou senha inválidos.");
-        }
+      const identity = await resolveIdentity(user);
+      if (identity.rejected) {
+        return Response.unauthorized("Usuário ou senha inválidos.");
       }
-
-      // Empresas visíveis (T18): SISTEMA não é filtrado e EXTERNO não tem empresa
-      let companyIds: string[] = [];
-      if (isEmployee && employee) {
-        try {
-          companyIds = await companyIdsFor(user.userId, user.ClearanceLevel?.clearanceName, employee.Company);
-        } catch (error: unknown) {
-          if (!(error instanceof RegistryUnavailableError)) throw error;
-          logError("login: empresas do grupo", error);
-        }
-      }
-
-      // Nome completo; sem ele (registry fora, SISTEMA) fica o `user_name`
-      let fullName = user.userName;
-      if (employee?.Person?.fullName) {
-        fullName = employee.Person.fullName;
-      } else if (!isEmployee) {
-        const enriched = await enrichUserData(user.toJSON());
-        fullName = enriched.employee?.Person?.fullName ?? enriched.person?.fullName ?? fullName;
-      }
+      const fullName = identity.fullName || user.userName;
+      const companyIds = identity.companyIds ?? [];
 
       const session = await createSession(user.userId);
       const authTime = Math.floor(session.createdAt.getTime() / 1000);
