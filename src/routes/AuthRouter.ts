@@ -10,6 +10,7 @@ const controller = new AuthController();
 authRouter.post("/", createLoginRateLimit(), controller.login.bind(controller));
 
 // Rotas autenticadas pelo cookie de sessão (não usam `verifyToken`); o cookie-parser vale só aqui
+authRouter.post("/refresh", cookieParser(), controller.refresh.bind(controller));
 authRouter.post("/logout", cookieParser(), controller.logout.bind(controller));
 authRouter.get("/me", cookieParser(), controller.me.bind(controller));
 
