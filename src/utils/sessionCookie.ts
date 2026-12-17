@@ -2,7 +2,9 @@ import { CookieOptions, Response } from "express";
 import { maxSessionMs } from "../services/SessionService";
 import { logError } from "./logError";
 
-export const SESSION_COOKIE = "helius_session";
+import { SESSION_COOKIE } from "./sessionToken";
+
+export { SESSION_COOKIE };
 
 /**
  * Atributos do cookie de sessão (T24). Um só lugar para `res.cookie` e `res.clearCookie`: o Express só limpa

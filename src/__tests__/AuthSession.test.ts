@@ -1,4 +1,5 @@
 process.env.JWT_SECRET = 'segredo-de-teste-com-mais-de-32-caracteres';
+process.env.CORS_ORIGINS = 'https://zz-test.example';
 
 const mockUpdate = jest.fn();
 const mockFindOne = jest.fn();
@@ -100,8 +101,14 @@ describe('authRouter — cookie-parser montado', () => {
   });
   afterEach(async () => { await new Promise(r => server.close(r)); });
 
+  it('POST /logout com cookie e sem Origin permitido: 403 e não revoga (requireSameOrigin ligado na rota)', async () => {
+    expect((await fetch(`${base}/logout`, { method: 'POST', headers: { Cookie: `helius_session=${token()}` } })).status).toBe(403);
+    expect((await fetch(`${base}/logout`, { method: 'POST', headers: { Cookie: `helius_session=${token()}`, Origin: 'https://evil.example' } })).status).toBe(403);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
   it('POST /logout com cookie: revoga a sessão e expira o cookie no Path=/api', async () => {
-    const res = await fetch(`${base}/logout`, { method: 'POST', headers: { Cookie: `helius_session=${token()}` } });
+    const res = await fetch(`${base}/logout`, { method: 'POST', headers: { Cookie: `helius_session=${token()}`, Origin: 'https://zz-test.example' } });
     expect(res.status).toBe(200);
     expect(mockUpdate).toHaveBeenCalledTimes(1);
     expect(res.headers.get('set-cookie')).toMatch(/helius_session=;.*Path=\/api/);
