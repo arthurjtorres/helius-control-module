@@ -55,3 +55,23 @@ export const revokeUserSessions = async (userIds: string[]) => {
     logError("revokeUserSessions", error);
   }
 };
+
+/** Revoga uma sessão (logout). Idempotente; nunca lança, para o logout sempre limpar o cookie. */
+export const revokeSession = async (sessionId: string) => {
+  try {
+    await UserSessionModel.update({ revokedAt: new Date() }, { where: { sessionId, revokedAt: null } });
+  } catch (error: unknown) {
+    logError("revokeSession", error);
+  }
+};
+
+/** Sessão ativa: não revogada, dentro da inatividade e do teto de 10 h. Só leitura (não renova). */
+export const findActiveSession = (sessionId: string, nowMs = Date.now()) =>
+  UserSessionModel.findOne({
+    where: {
+      sessionId,
+      revokedAt: null,
+      expiresAt: { [Op.gt]: new Date(nowMs) },
+      createdAt: { [Op.gt]: new Date(nowMs - maxSessionMs()) },
+    },
+  });

@@ -23,3 +23,32 @@ describe('AuthController.login — cookie (T24)', () => {
     expect(res.cookie).not.toHaveBeenCalled();
   });
 });
+
+describe('setSessionCookie — tamanho (T24)', () => {
+  const { setSessionCookie, sessionCookieClearOptions, COOKIE_WARN_BYTES } = require('../utils/sessionCookie');
+  let spy: jest.SpyInstance;
+  let res: any;
+  beforeEach(() => {
+    spy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    res = { cookie: jest.fn() };
+  });
+  afterEach(() => spy.mockRestore());
+
+  it('token pequeno: grava sem aviso', () => {
+    setSessionCookie(res, 'x'.repeat(100));
+    expect(res.cookie).toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('token acima do limite de aviso: grava e avisa só o tamanho', () => {
+    setSessionCookie(res, 'x'.repeat(COOKIE_WARN_BYTES));
+    expect(res.cookie).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(spy.mock.calls)).toMatch(/cookie de sessão com \d+ B/);
+    expect(JSON.stringify(spy.mock.calls)).not.toMatch(/xxxx/);
+  });
+
+  it('opções de limpeza: mesmas da gravação, sem maxAge', () => {
+    expect(sessionCookieClearOptions()).toEqual(expect.objectContaining({ httpOnly: true, secure: true, sameSite: 'strict', path: '/api' }));
+    expect(sessionCookieClearOptions()).not.toHaveProperty('maxAge');
+  });
+});

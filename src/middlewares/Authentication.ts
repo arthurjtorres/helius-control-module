@@ -60,6 +60,8 @@ export interface JwtPayload {
   sid?: string;
   /** Início da sessão, em segundos desde a época (o teto de 10 h conta daqui). */
   authTime?: number;
+  /** Preenchido pelo `jwt.verify`; não entra no `sign`. */
+  exp?: number;
 }
 
 const sign = (payload: JwtPayload) => {
@@ -69,6 +71,20 @@ const sign = (payload: JwtPayload) => {
   }
   return jwt.sign(payload, getSecret(), jwtConfig);
 }
+
+/**
+ * Lê o JWT de sessão (cookie): HS256 fixo; recusa token de serviço e token sem `sid`. Nunca lança.
+ * `ignoreExpiration` só para o logout, que precisa revogar a sessão mesmo com o token vencido.
+ */
+const verifySessionToken = (token: string | undefined, ignoreExpiration = false): (JwtPayload & { sid: string }) | null => {
+  if (!token) return null;
+  try {
+    const payload = jwt.verify(token, getSecret(), { algorithms: ['HS256'], ignoreExpiration }) as JwtPayload;
+    return payload.tokenType === 'service' || !payload.sid ? null : (payload as JwtPayload & { sid: string });
+  } catch {
+    return null;
+  }
+};
 
 /** Métodos liberados ao token de serviço. */
 const SERVICE_SAFE_METHODS = ['GET', 'HEAD'];
@@ -109,4 +125,4 @@ const verifyToken = (req: Request, res: ExpressResponse, next: NextFunction) => 
   next();
 }
 
-export { sign, verifyToken, allowServiceToken, assertJwtSecret };
+export { sign, verifySessionToken, verifyToken, allowServiceToken, assertJwtSecret };
