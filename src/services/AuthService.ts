@@ -1,10 +1,10 @@
-import { sign } from '../middlewares/Authentication'; // onde está a função de assinar tokens
+import { sign, verifySessionToken } from '../middlewares/Authentication'; // onde está a função de assinar tokens
 import Response from '../utils/Response';
 import { ModelStatic, Op } from 'sequelize';
 import UserModel from '../database/models/UserModel';
 import bcrypt from 'bcrypt';
 import { decode } from 'jsonwebtoken';
-import { createSession } from './SessionService';
+import { createSession, renewSession, revokeSession, revokeUserSessions } from './SessionService';
 import UserAppRoleModel from '../database/models/UserAppRoleModel';
 import EmployeeUserModel from '../database/models/EmployeeUserModel';
 import ExternalUserModel from '../database/models/ExternalUserModel';
@@ -276,6 +276,47 @@ class AuthService {
       // Detalhe só no log do servidor (sem senha nem token); o cliente recebe mensagem genérica
       logError("login", error);
       return Response.internalError("Erro ao processar autenticação.");
+    }
+  }
+
+  /**
+   * Renova a sessão do cookie (T24): empurra a inatividade e emite novo token com o acesso relido do banco.
+   * Recusa (401) sessão revogada, vencida ou acima do teto, usuário inativo e colaborador sem funcionário ativo.
+   * Com o `registry` fora, mantém nome e empresas do token atual. O token só sai no cookie (o controller o tira do corpo).
+   */
+  async refresh(sessionToken: string | undefined) {
+    try {
+      const claims = verifySessionToken(sessionToken);
+      if (!claims) return Response.unauthorized("Sessão inválida ou expirada.");
+
+      // Um UPDATE condicional decide (e evita corrida entre refreshes): 0 linhas = sessão não renovável
+      if (!(await renewSession(claims.sid, claims.userId))) return Response.unauthorized("Sessão inválida ou expirada.");
+
+      const user = await UserModel.findByPk(claims.userId, { include: USER_ACCESS_INCLUDE }) as UserWithAssociations | null;
+      if (!user?.activated) {
+        await revokeUserSessions([claims.userId]);
+        return Response.unauthorized("Sessão inválida ou expirada.");
+      }
+
+      const identity = await resolveIdentity(user);
+      if (identity.rejected) {
+        await revokeSession(claims.sid);
+        return Response.unauthorized("Sessão inválida ou expirada.");
+      }
+
+      // `authTime` sempre existe em token com `sid` (nascem juntos no login)
+      // Grupo fora: mantém as empresas do token só se ainda incluem a empresa atual do funcionário (transferido → [])
+      const kept = claims.companyIds ?? [];
+      const companyIds = identity.companyIds ?? (identity.companyId && !kept.includes(identity.companyId) ? [] : kept);
+      const payload = buildSessionPayload(
+        user, identity.fullName || claims.userName, companyIds, claims.sid, claims.authTime as number
+      );
+      const token = sign(payload);
+      const exp = (decode(token) as { exp?: number } | null)?.exp;
+      return Response.ok("Sessão renovada.", { token, exp, authTime: payload.authTime });
+    } catch (error: unknown) {
+      logError("refresh", error);
+      return Response.internalError("Erro ao renovar a sessão.");
     }
   }
 }

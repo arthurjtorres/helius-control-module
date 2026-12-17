@@ -75,3 +75,23 @@ export const findActiveSession = (sessionId: string, nowMs = Date.now()) =>
       createdAt: { [Op.gt]: new Date(nowMs - maxSessionMs()) },
     },
   });
+
+/**
+ * Renova a inatividade da sessão do usuário num único `UPDATE` condicional (não revogada, não vencida, dentro do teto).
+ * @returns `true` se renovou (1 linha); `false` se a sessão não existe, é de outro usuário ou não é mais renovável.
+ */
+export const renewSession = async (sessionId: string, userId: string, nowMs = Date.now()) => {
+  const [count] = await UserSessionModel.update(
+    { expiresAt: new Date(nowMs + idleSessionMs()) },
+    {
+      where: {
+        sessionId,
+        fkUserId: userId,
+        revokedAt: null,
+        expiresAt: { [Op.gt]: new Date(nowMs) },
+        createdAt: { [Op.gt]: new Date(nowMs - maxSessionMs()) },
+      },
+    }
+  );
+  return count === 1;
+};
