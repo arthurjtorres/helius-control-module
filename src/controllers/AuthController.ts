@@ -38,6 +38,22 @@ class AuthController {
     }
   }
 
+  /** Renova a sessão do cookie: o novo token vai só no cookie, nunca no corpo. */
+  async refresh(req: Request, res: Response, next: NextFunction) {
+    try {
+      const result: StandardResponse = await this.service.refresh(req.cookies?.[SESSION_COOKIE]);
+      if ("data" in result) {
+        const { token, ...data } = result.data as unknown as { token: string; exp?: number; authTime: number };
+        setSessionCookie(res, token);
+        return res.status(result.status).json({ message: result.message, data });
+      }
+      if (result.status === 401) res.clearCookie(SESSION_COOKIE, sessionCookieClearOptions());
+      return res.status(result.status).json({ message: result.message });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   /** Encerra a sessão do cookie. Sempre limpa o cookie e responde 200, mesmo sem cookie ou com token inválido. */
   async logout(req: Request, res: Response) {
     const session = verifySessionToken(req.cookies?.[SESSION_COOKIE], true);
